@@ -187,17 +187,17 @@ func (p *WorkerPool) startWorkerRegistration(ctx context.Context, registration *
 			}
 		}()
 
-		if workerExecution.CurrentExecutionAttempt() == 0 && workerExecution.DeferredStartThreshold() > 0 {
+		if delay := workerExecution.DeferredStartThreshold(); workerExecution.CurrentExecutionAttempt() == 0 && delay > 0 {
 			message := fmt.Sprintf(
 				"deferring execution attempt for %g seconds",
-				workerExecution.DeferredStartThreshold(),
+				delay,
 			)
 
 			executionLogger.Info().Msg(message)
 
 			workerExecution.SetStatus(Deferred).AddEvent(message)
 
-			time.Sleep(time.Duration(workerExecution.DeferredStartThreshold()) * time.Second)
+			time.Sleep(time.Duration(delay * float64(time.Second)))
 		}
 
 		workerExecution.SetCurrentExecutionAttempt(workerExecution.CurrentExecutionAttempt() + 1)
