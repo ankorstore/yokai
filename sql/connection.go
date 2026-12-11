@@ -2,7 +2,9 @@ package sql
 
 import (
 	"context"
+	"database/sql"
 	"database/sql/driver"
+	"errors"
 )
 
 var (
@@ -220,6 +222,14 @@ func (c *Connection) Begin() (driver.Tx, error) {
 func (c *Connection) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
 	engine, ok := c.base.(driver.ConnBeginTx)
 	if !ok {
+		if opts.Isolation != driver.IsolationLevel(sql.LevelDefault) {
+			return nil, errors.New("sql: driver does not support non-default isolation level")
+		}
+
+		if opts.ReadOnly {
+			return nil, errors.New("sql: driver does not support read-only transactions")
+		}
+
 		//nolint:contextcheck
 		return c.Begin()
 	}
