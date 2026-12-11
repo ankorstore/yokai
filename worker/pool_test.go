@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ankorstore/yokai/generate/generatetest/uuid"
@@ -164,6 +165,35 @@ func TestExecutionWithClassicWorker(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+func TestExecutionWithFractionalDeferredStart(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		pool := worker.NewWorkerPool(worker.WithWorker(
+			workers.NewCancellableWorker(),
+			worker.WithDeferredStartThreshold(0.5),
+		))
+
+		if !assert.NoError(t, pool.Start(context.Background())) {
+			return
+		}
+		defer func() { assert.NoError(t, pool.Stop()) }()
+
+		execution, err := pool.Execution("CancellableWorker")
+		if !assert.NoError(t, err) {
+			return
+		}
+
+		time.Sleep(499 * time.Millisecond)
+		synctest.Wait()
+		assert.Equal(t, worker.Deferred, execution.Status())
+
+		time.Sleep(time.Millisecond)
+		synctest.Wait()
+		assert.Equal(t, worker.Running, execution.Status())
+	})
+}
+
 func TestExecutionWithDeferredAndCancellableWorker(t *testing.T) {
 	t.Parallel()
 
@@ -196,7 +226,11 @@ func TestExecutionWithDeferredAndCancellableWorker(t *testing.T) {
 	err = pool.Start(logger.WithContext(context.Background()))
 	assert.NoError(t, err)
 
-	time.Sleep(10 * time.Millisecond)
+	assert.Eventually(t, func() bool {
+		running, err := logBuffer.ContainRecord(map[string]interface{}{"message": "running"})
+
+		return err == nil && running
+	}, time.Second, time.Millisecond)
 
 	// run execution assertions
 	assert.Len(t, pool.Executions(), 1)
