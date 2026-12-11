@@ -2,6 +2,7 @@ package sql_test
 
 import (
 	"context"
+	basesql "database/sql"
 	"database/sql/driver"
 	"fmt"
 	"testing"
@@ -213,6 +214,52 @@ func TestConnBeginError(t *testing.T) {
 	assert.Equal(t, "test error", err.Error())
 
 	connMock.AssertExpectations(t)
+}
+
+func TestConnBeginTxLegacyDriver(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		options driver.TxOptions
+		wantErr string
+	}{
+		{
+			name: "default options",
+		},
+		{
+			name:    "read-only",
+			options: driver.TxOptions{ReadOnly: true},
+			wantErr: "sql: driver does not support read-only transactions",
+		},
+		{
+			name:    "non-default isolation",
+			options: driver.TxOptions{Isolation: driver.IsolationLevel(basesql.LevelSerializable)},
+			wantErr: "sql: driver does not support non-default isolation level",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			connMock := new(baseConnMock)
+			connMock.On("Begin").Return(new(baseTxMock), nil).Maybe()
+
+			c := sql.NewConnection(connMock, &sql.Configuration{})
+			tx, err := c.BeginTx(context.Background(), tt.options)
+
+			if tt.wantErr != "" {
+				assert.EqualError(t, err, tt.wantErr)
+				assert.Nil(t, tx)
+				connMock.AssertNotCalled(t, "Begin")
+			} else {
+				assert.NoError(t, err)
+				assert.IsType(t, &sql.Transaction{}, tx)
+				connMock.AssertNumberOfCalls(t, "Begin", 1)
+			}
+		})
+	}
 }
 
 func TestConnResetSession(t *testing.T) {
